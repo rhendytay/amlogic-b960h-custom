@@ -1,0 +1,4 @@
+*.dtb
+*.bak
+*.log
+/var/run/b860h-led.state

@@ -1,0 +1,13 @@
+[Unit]
+Description=B860H LED Controller
+After=multi-user.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/b860h-led-controller
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

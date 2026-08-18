@@ -1,0 +1,97 @@
+#!/bin/bash
+# B860H LED Controller daemon
+# Controls LED indicators based on system state
+# Green: system health (heartbeat)
+# Red: critical status
+# Yellow (red+green): network connected
+
+CONFIG_DIR="/etc/b860h-led"
+RED_LED="/sys/class/leds/led-red/brightness"
+GREEN_LED="/sys/class/leds/led-green/brightness"
+GREEN_TRIGGER="/sys/class/leds/led-green/trigger"
+STATE_FILE="/var/run/b860h-led.state"
+
+mkdir -p "$CONFIG_DIR"
+
+get_state() {
+    cat "$STATE_FILE" 2>/dev/null || echo "boot"
+}
+
+set_state() {
+    echo "$1" > "$STATE_FILE"
+}
+
+led_red_on() {
+    [ -f "$RED_LED" ] && echo 1 > "$RED_LED"
+}
+
+led_red_off() {
+    [ -f "$RED_LED" ] && echo 0 > "$RED_LED"
+}
+
+led_green_on() {
+    [ -f "$GREEN_LED" ] && echo 1 > "$GREEN_LED"
+}
+
+led_green_off() {
+    [ -f "$GREEN_LED" ] && echo 0 > "$GREEN_LED"
+}
+
+set_green_trigger() {
+    [ -f "$GREEN_TRIGGER" ] && echo "$1" > "$GREEN_TRIGGER"
+}
+
+yellow() {
+    led_red_on
+    led_green_on
+    set_green_trigger "none"
+}
+
+green_heartbeat() {
+    led_red_off
+    led_green_on
+    set_green_trigger "heartbeat"
+}
+
+red_blink() {
+    led_green_off
+    set_green_trigger "none"
+    while true; do
+        led_red_on
+        sleep 0.5
+        led_red_off
+        sleep 0.5
+    done
+}
+
+# State machine
+case "${1:-start}" in
+    boot)
+        set_state "boot"
+        led_red_on
+        led_green_off
+        set_green_trigger "none"
+        ;;
+    network-up)
+        set_state "network-up"
+        yellow
+        ;;
+    boot-success)
+        set_state "boot-success"
+        green_heartbeat
+        ;;
+    critical)
+        set_state "critical"
+        red_blink
+        ;;
+    status)
+        echo "Current state: $(get_state)"
+        echo "Red LED: $(cat $RED_LED 2>/dev/null || echo 'N/A')"
+        echo "Green LED: $(cat $GREEN_LED 2>/dev/null || echo 'N/A')"
+        echo "Green trigger: $(cat $GREEN_TRIGGER 2>/dev/null || echo 'N/A')"
+        ;;
+    *)
+        echo "Usage: $0 {boot|network-up|boot-success|critical|status}"
+        exit 1
+        ;;
+esac
