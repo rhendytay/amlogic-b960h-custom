@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/b860h-led-controller
+ExecStart=/usr/local/bin/b860h-led
 Restart=always
 RestartSec=5
 

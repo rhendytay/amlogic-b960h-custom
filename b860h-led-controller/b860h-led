@@ -5,21 +5,9 @@
 # Red: critical status
 # Yellow (red+green): network connected
 
-CONFIG_DIR="/etc/b860h-led"
 RED_LED="/sys/class/leds/led-red/brightness"
 GREEN_LED="/sys/class/leds/led-green/brightness"
 GREEN_TRIGGER="/sys/class/leds/led-green/trigger"
-STATE_FILE="/var/run/b860h-led.state"
-
-mkdir -p "$CONFIG_DIR"
-
-get_state() {
-    cat "$STATE_FILE" 2>/dev/null || echo "boot"
-}
-
-set_state() {
-    echo "$1" > "$STATE_FILE"
-}
 
 led_red_on() {
     [ -f "$RED_LED" ] && echo 1 > "$RED_LED"
@@ -64,34 +52,78 @@ red_blink() {
     done
 }
 
-# State machine
-case "${1:-start}" in
+daemon() {
+    # State 1: Boot
+    led_red_on
+    led_green_off
+    set_green_trigger "none"
+
+    # Wait for network
+    while true; do
+        if ip link show eth0 2>/dev/null | grep -q "state UP"; then
+            break
+        fi
+        if ip link show wlan0 2>/dev/null | grep -q "state UP"; then
+            break
+        fi
+        sleep 1
+    done
+
+    # State 2: Network connected = yellow
+    yellow
+
+    # Wait for boot to complete
+    sleep 10
+
+    # State 3: Boot success = green heartbeat
+    green_heartbeat
+
+    # Keep daemon alive and monitor for critical errors
+    while true; do
+        # Check disk usage
+        disk_usage=$(df / | tail -1 | awk '{print $5}' | sed 's/%//')
+        if [ "$disk_usage" -gt 90 ]; then
+            red_blink
+        fi
+
+        # Check if system is shutting down
+        if [ -f /run/systemd/shutdown/scheduled ]; then
+            led_red_on
+            led_green_off
+            set_green_trigger "none"
+            break
+        fi
+
+        sleep 30
+    done
+}
+
+case "${1:-daemon}" in
     boot)
-        set_state "boot"
         led_red_on
         led_green_off
         set_green_trigger "none"
         ;;
     network-up)
-        set_state "network-up"
         yellow
         ;;
     boot-success)
-        set_state "boot-success"
         green_heartbeat
         ;;
     critical)
-        set_state "critical"
         red_blink
         ;;
     status)
-        echo "Current state: $(get_state)"
+        echo "Current state: running"
         echo "Red LED: $(cat $RED_LED 2>/dev/null || echo 'N/A')"
         echo "Green LED: $(cat $GREEN_LED 2>/dev/null || echo 'N/A')"
         echo "Green trigger: $(cat $GREEN_TRIGGER 2>/dev/null || echo 'N/A')"
         ;;
+    daemon)
+        daemon
+        ;;
     *)
-        echo "Usage: $0 {boot|network-up|boot-success|critical|status}"
+        echo "Usage: $0 {boot|network-up|boot-success|critical|status|daemon}"
         exit 1
         ;;
 esac
